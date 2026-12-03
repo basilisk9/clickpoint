@@ -1,8 +1,9 @@
-// Hack Club AI (https://ai.hackclub.com) proxies OpenRouter, so any OpenRouter
-// model slug works here. The LOGFARE_* env var names are historical: their
-// values are a Hack Club key, this base URL, and OpenRouter slugs.
-const DEFAULT_BASE = "https://ai.hackclub.com/proxy/v1";
-const DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017";
+// Token Harbor (https://tokenharbor.ai) is OpenAI-compatible and its :free
+// routes draw on a rolling 7-day allowance instead of billing. The LOGFARE_*
+// env var names are historical; they now hold a Token Harbor key, this base
+// URL, and Token Harbor model IDs.
+const DEFAULT_BASE = "https://tokenharbor.ai/v1";
+const DEFAULT_MODEL = "deepseek-v4.1-flash:free";
 // Per-process cooldown: prefer a healthy backup on subsequent calls, then
 // probe the configured primary again. A cooling model is still a last resort.
 const MODEL_COOLDOWN_MS = 60_000;
@@ -18,6 +19,13 @@ const MAX_TOKEN_CEILING = 48_000;
 // ~7000 hidden tokens before writing any card HTML and runs at ~75 tok/s, so
 // a legitimate card can need ~150s. Cutting it off early just wastes it.
 const REQUEST_TIMEOUT_MS = 240_000;
+// Streaming keeps the connection alive past the gateway's ~125s cutoff, but a
+// reasoning model can spend minutes thinking before its first visible token.
+// This ceiling is deliberately generous; override with LOGFARE_STREAM_TIMEOUT_MS.
+const DEFAULT_STREAM_TIMEOUT_MS = 600_000;
+// A streamed attempt can consume the whole stream ceiling, so the retry ladder
+// is capped: two attempts is already up to 20 minutes for one call.
+const STREAM_MAX_ATTEMPTS = 2;
 // The gateway stops upstream generation at roughly ~120s and answers 503.
 // When a call dies after running that long, asking for more tokens only
 // guarantees the next attempt dies the same way, so we ask for less instead.
@@ -83,6 +91,13 @@ type ContentPart = { text?: unknown };
 
 type ChatResponse = {
   model?: string;
+  /* Token counts for this call. Logged under LOGFARE_DEBUG so the free
+     allowance can be attributed to the pass that spent it. */
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+  };
   choices?: Array<{
     finish_reason?: string | null;
     /* `reasoning_content` is hidden thinking, never the reply. Documented
@@ -110,6 +125,12 @@ type ModelConfig = {
   // LOGFARE_REASONING_EFFORT is set, since a model that does not accept the
   // field needs it omitted entirely.
   reasoningEffort: string;
+  // Stream the response instead of waiting for one JSON body. Required for
+  // relays that cut non-streaming requests at ~125s while the model is still
+  // reasoning. Off by default so existing providers keep the JSON path.
+  stream: boolean;
+  // Hard ceiling for one streaming attempt; only used when stream is true.
+  streamTimeoutMs: number;
 };
 
 type CallResult =
@@ -156,9 +177,14 @@ function parseFallbacks(primary: string): string[] {
 }
 
 function getConfig(): ModelConfig {
-  const apiKey = process.env.LOGFARE_API_KEY;
-  if (!apiKey) {
-    throw new Error("LOGFARE_API_KEY is missing. Paste your Hack Club AI key into .env.local.");
+  const apiKey = (process.env.LOGFARE_API_KEY ?? "").trim();
+  /* Some gateways (Kilo's free tier) serve free models to anonymous callers,
+     rate-limited by IP. A key is still the default, so a missing one is a
+     configuration error unless the deployment opts into anonymous access. */
+  if (!apiKey && process.env.LOGFARE_ANONYMOUS !== "true") {
+    throw new Error(
+      "LOGFARE_API_KEY is missing. Paste your provider key into .env.local, or set LOGFARE_ANONYMOUS=true for a free anonymous gateway.",
+    );
   }
   const model = process.env.LOGFARE_MODEL?.trim() || DEFAULT_MODEL;
   return {
@@ -168,6 +194,11 @@ function getConfig(): ModelConfig {
     fallbacks: parseFallbacks(model),
     disableThinking: process.env.LOGFARE_DISABLE_THINKING === "true",
     reasoningEffort: (process.env.LOGFARE_REASONING_EFFORT || "").trim(),
+    stream: process.env.LOGFARE_STREAM === "true",
+    streamTimeoutMs: Math.max(
+      60_000,
+      Number(process.env.LOGFARE_STREAM_TIMEOUT_MS) || DEFAULT_STREAM_TIMEOUT_MS,
+    ),
   };
 }
 
@@ -195,6 +226,121 @@ function normalizeContent(raw: unknown): string | null {
   }
 
   return null;
+}
+
+type ChatChunk = {
+  model?: string;
+  usage?: ChatResponse["usage"];
+  choices?: Array<{
+    delta?: { content?: unknown; reasoning_content?: unknown };
+    finish_reason?: string | null;
+  }>;
+};
+
+// Streaming deltas are usually plain strings, but some providers still send
+// content-part arrays. Unlike normalizeContent, this must not trim: a delta can
+// be a single space between words.
+function deltaText(raw: unknown): string {
+  if (typeof raw === "string") return raw;
+  if (Array.isArray(raw)) {
+    return raw
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && typeof part === "object") {
+          const text = (part as ContentPart).text;
+          if (typeof text === "string") return text;
+        }
+        return "";
+      })
+      .join("");
+  }
+  return "";
+}
+
+function logUsage(model: string, usage?: ChatResponse["usage"]) {
+  if (process.env.LOGFARE_DEBUG === "true" && usage) {
+    console.warn(
+      `[clickpoint] ${model} tokens: ${
+        usage.prompt_tokens ?? "?"
+      } in / ${usage.completion_tokens ?? "?"} out.`,
+    );
+  }
+}
+
+async function readStream(
+  response: Response,
+  model: string,
+  began: number,
+): Promise<{
+  content: string;
+  model: string;
+  usage?: ChatResponse["usage"];
+  reasoningChars: number;
+  finishReason: string | null;
+}> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Streaming response had no body.");
+
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  let servedBy = model;
+  let usage: ChatResponse["usage"] | undefined;
+  let reasoningChars = 0;
+  let finishReason: string | null = null;
+  let firstContentLogged = false;
+  let sawDone = false;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const data = trimmed.slice(5).trim();
+      if (!data) continue;
+      if (data === "[DONE]") {
+        sawDone = true;
+        break;
+      }
+
+      let chunk: ChatChunk;
+      try {
+        chunk = JSON.parse(data) as ChatChunk;
+      } catch {
+        continue;
+      }
+
+      servedBy = chunk.model ?? servedBy;
+      if (chunk.usage) usage = chunk.usage;
+      const choice = chunk.choices?.[0];
+      const delta = choice?.delta;
+      const text = deltaText(delta?.content);
+      if (text) {
+        content += text;
+        if (!firstContentLogged) {
+          firstContentLogged = true;
+          if (process.env.LOGFARE_DEBUG === "true") {
+            console.warn(
+              `[clickpoint] ${servedBy} first visible content after ${(
+                (Date.now() - began) /
+                1000
+              ).toFixed(1)}s (${reasoningChars} reasoning chars).`,
+            );
+          }
+        }
+      }
+      const reasoning = deltaText(delta?.reasoning_content);
+      if (reasoning) reasoningChars += reasoning.length;
+      if (choice?.finish_reason) finishReason = choice.finish_reason;
+    }
+    if (sawDone) break;
+  }
+
+  return { content, model: servedBy, usage, reasoningChars, finishReason };
 }
 
 function sleep(ms: number) {
@@ -408,6 +554,12 @@ async function performRequest(
   };
   if (config.disableThinking) fields.chat_template_kwargs = { enable_thinking: false };
   if (config.reasoningEffort) fields.reasoning = { effort: config.reasoningEffort };
+  if (config.stream) {
+    fields.stream = true;
+    // OpenAI-compatible relays only report token usage on a stream when asked.
+    // If a provider rejects this, the compatibility retry drops it.
+    fields.stream_options = { include_usage: true };
+  }
   for (const name of unsupportedFields.get(key) ?? []) {
     delete fields[name];
   }
@@ -420,7 +572,7 @@ async function performRequest(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${config.apiKey}`,
+        ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
       },
       body: JSON.stringify({ model, messages, ...fields }),
       signal,
@@ -466,6 +618,50 @@ async function performRequest(
       };
     }
 
+    const contentType = response.headers.get("content-type") ?? "";
+    const streaming =
+      fields.stream === true && !contentType.includes("application/json");
+
+    if (streaming) {
+      let streamed;
+      try {
+        streamed = await readStream(response, model, began);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          ok: false,
+          model,
+          status: null,
+          action: "retry",
+          error: `Model stream failed on ${model}: ${message}`,
+          elapsedMs: Date.now() - began,
+        };
+      }
+
+      logUsage(streamed.model, streamed.usage);
+      if (!streamed.content.trim()) {
+        // A stream that carried only hidden reasoning is the same failure as
+        // an empty JSON answer: retry rather than ship nothing.
+        const reason = streamed.finishReason;
+        const detail =
+          reason === "length"
+            ? " (finish_reason: length — the token budget ran out before any text was written)"
+            : reason
+              ? ` (finish_reason: ${reason})`
+              : "";
+        return {
+          ok: false,
+          model: streamed.model,
+          status: null,
+          action: "retry",
+          error: `${streamed.model} returned no text${detail}.`,
+          elapsedMs: Date.now() - began,
+        };
+      }
+
+      return { ok: true, content: streamed.content, model: streamed.model };
+    }
+
     const data = (await response.json()) as ChatResponse;
     /* Only the answer field. `reasoning_content` is the model THINKING, not
        its reply — measured on kimi-k2.7-code and glm, where it holds "We
@@ -476,6 +672,8 @@ async function performRequest(
     const content = normalizeContent(data.choices?.[0]?.message?.content);
     // With an auto/router model the gateway picks the model, so report what served us.
     const servedBy = data.model ?? model;
+
+    logUsage(servedBy, data.usage);
 
     if (!content) {
       // A 200 carrying no text is how the gateway surfaces an upstream
@@ -589,7 +787,7 @@ export async function chat(messages: ChatMessage[], options: ChatOptions = {}) {
       model,
       attemptMessages,
       attemptOptions,
-      REQUEST_TIMEOUT_MS,
+      config.stream ? config.streamTimeoutMs : REQUEST_TIMEOUT_MS,
     );
 
     if (result.ok) {
@@ -610,7 +808,9 @@ export async function chat(messages: ChatMessage[], options: ChatOptions = {}) {
     if (result.action === "retry") modelIndex += 1;
     else candidates.splice(modelIndex, 1);
     if (!candidates.length) throw new Error(result.error);
-    if (options.maxAttempts && attempt >= options.maxAttempts) {
+    const attemptCap =
+      options.maxAttempts ?? (config.stream ? STREAM_MAX_ATTEMPTS : Infinity);
+    if (attempt >= attemptCap) {
       throw new Error(`Gave up after ${attempt} attempts: ${result.error}`);
     }
 

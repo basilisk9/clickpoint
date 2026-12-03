@@ -157,9 +157,14 @@ a { color: inherit; }
   display: flex;
   align-items: center;
   gap: 12px;
+  /* Models sometimes nest the heading/intro inside the header. Wrap those
+     onto their own full-width rows instead of squeezing them into a row. */
+  flex-wrap: wrap;
 }
 .movement-tag {
   display: inline-block;
+  flex: 0 0 auto;
+  white-space: nowrap;
   border-radius: 6px;
   padding: 4px 10px;
   font-family: var(--font-mono);
@@ -178,6 +183,10 @@ a { color: inherit; }
   height: 1px;
   flex: 1;
   background: var(--line);
+}
+.movement-header .movement-heading,
+.movement-header .movement-intro {
+  flex: 1 0 100%;
 }
 .graph-paper-dark .movement-rule { background: var(--deep-line); }
 

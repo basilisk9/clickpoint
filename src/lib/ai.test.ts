@@ -97,4 +97,64 @@ describe("Model routing", () => {
     await expect(chat([])).rejects.toThrow(/400 on primary/);
     expect(requests().map((r) => r.model)).toEqual(["primary", "primary"]);
   });
+
+  it("streams only when enabled and keeps hidden reasoning out of the answer", async () => {
+    vi.stubEnv("LOGFARE_STREAM", "true");
+    const encoder = new TextEncoder();
+    const event = (value: unknown) =>
+      encoder.encode(`data: ${JSON.stringify(value)}\n\n`);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(event({
+          model: "primary",
+          choices: [{ delta: { reasoning_content: "weighing options" }, finish_reason: null }],
+        }));
+        controller.enqueue(event({
+          model: "primary",
+          choices: [{ delta: { content: '{"ok":' }, finish_reason: null }],
+        }));
+        controller.enqueue(event({
+          model: "primary",
+          choices: [{ delta: { content: "true}" }, finish_reason: "stop" }],
+          usage: { prompt_tokens: 12, completion_tokens: 3 },
+        }));
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    }));
+    await expect(chat(messages, { maxAttempts: 1 })).resolves.toBe('{"ok":true}');
+    expect(requests()[0]).toMatchObject({
+      model: "primary",
+      stream: true,
+      stream_options: { include_usage: true },
+    });
+  });
+
+  it("retries a stream that carried only hidden reasoning", async () => {
+    vi.stubEnv("LOGFARE_STREAM", "true");
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(
+          `data: ${JSON.stringify({
+            choices: [{
+              delta: { reasoning_content: "thinking" },
+              finish_reason: "length",
+            }],
+          })}\n\ndata: [DONE]\n\n`,
+        ));
+        controller.close();
+      },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(body, {
+      status: 200,
+      headers: { "content-type": "text/event-stream" },
+    }));
+    await expect(chat(messages, { maxAttempts: 1 }))
+      .rejects.toThrow(/returned no text.*finish_reason: length/);
+  });
 });

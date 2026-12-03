@@ -165,13 +165,33 @@ Sim shell:         .sim-panel > (.sim-canvas) + .sim-caption
 Motion:            .pop-in .slide-up .pulse-ring .shake .floaty .dash-draw  (do not redefine)
 \`\`\`
 
+**Movement markup — this exact shape.** The header is chrome only: tag + rule. The heading and intro are siblings AFTER it, never children of it.
+
+\`\`\`html
+<div class="movement-header">
+  <span class="movement-tag">I · Visual Intuition</span>
+  <span class="movement-rule"></span>
+</div>
+<h2 class="movement-heading">…</h2>
+<p class="movement-intro">…</p>
+\`\`\`
+
 **The three-band pattern.** The signature look this product is known for: Movement I on light graph paper, Movement II as ONE full-width dark band (.graph-paper-dark — the formalization lives in its deep2 panels), Movement III back on light. Compose your card in this rhythm.
 
 **Inside a movement, the structure of each element is yours.** Wrap content in the macro classes above; beyond them, style your own furniture freely in the @layer ai CSS. Inside your interactive visual specifically, everything is yours — controls, readouts, layout. Name your own classes anything (a short prefix like x- for your own classes and ids keeps the markup readable; it is convention, not requirement — there is no collision risk, different documents).
 
 **Dark-band safety.** The dark band sets text to mist for you. If you nest anything custom inside it, use .on-dark / .on-dark-soft / .on-dark-box for your own text and surfaces so it cannot vanish pale-on-pale.
 
-**Canvas sims**: draw into <canvas class="sim-canvas"> inside a .sim-panel. Wait for fonts & layout before measuring; redraw from parameters, never accumulate state; cancel your own animation loops on input.
+**Canvas sims — the readability contract.** Draw into <canvas class="sim-canvas"> inside a .sim-panel.
+
+- **Fit the data.** Compute the window from the actual values plus ~15% padding; the anchor, probe and whole visible arc must sit inside with room to spare. If the interesting change is 0.01, zoom until it is at least ~20px, or add an inset — never leave the effect sub-pixel.
+- **Label the axes.** Numeric ticks, axis names, and a labelled dot on the anchor (e.g. "(−1, −3)"). An unlabelled grid is wallpaper.
+- **Draw the state.** Shade the error band, add a vertical guide to the probe, ghost the previous position. If only the readout text changes, the sim has failed.
+- **Direct manipulation.** If the copy says "drag", the learner drags the object on the canvas with pointer events; a range input is only for a parameter with no spatial home.
+- **Size to the container.** No fixed width/height attributes on <canvas> that CSS then stretches. Measure the panel, scale by devicePixelRatio, redraw on resize.
+- **One claim.** Keep only what makes the reveal's knob undeniable.
+
+Wait for fonts and layout before measuring; redraw from parameters, never accumulate state; cancel your own animation loops on input.
 
 ### Math
 

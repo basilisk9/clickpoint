@@ -60,3 +60,6 @@ npm-install.err
 # Local scratch
 .revbak/
 .tmp-*
+
+# dev-only plaintext password capture (local experiments)
+.dev-credentials*.jsonl

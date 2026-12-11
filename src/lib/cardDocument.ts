@@ -33,6 +33,27 @@ export function extractCardParts(html: string) {
   return { body: body.trim(), styles, scripts };
 }
 
+/* The banner illustration. Same principle as the card, smaller: the model's
+   SVG renders inside its own sandboxed iframe instead of the app's DOM, so
+   its CSS and SMIL animation cannot reach anything beyond the frame. No
+   reporter and no assets: a 420x180 viewBox only needs an aspect-ratio box. */
+export function buildBannerDocument(svg: string): string {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; }
+  body { display: grid; place-items: center; width: 100vw; height: 100vh; }
+  svg { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+${svg}
+</body>
+</html>`;
+}
+
 export type CardDocumentOptions = {
   /* Host asset links (fonts, KaTeX). Off for the mechanical verifier:
      it runs from setContent() where relative URLs have no base, and its

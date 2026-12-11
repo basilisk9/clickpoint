@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { BannerFrame } from "@/components/BannerFrame";
 import { SiteHeader, type HeaderAccount } from "@/components/SiteHeader";
 import {
   bannerState,
@@ -97,10 +98,9 @@ export function PathwayView({
               </div>
             </div>
             <div className="relative">
-              <div
-                className="rounded-3xl bg-[#0b1b22] p-4"
-                dangerouslySetInnerHTML={{ __html: pathway.banner.bannerSvg }}
-              />
+              <div className="rounded-3xl bg-[#0b1b22] p-4">
+                <BannerFrame svg={pathway.banner.bannerSvg} />
+              </div>
               {pathway.banner.bannerCaption ? (
                 <p className="mt-3 text-center text-sm text-[#9fb0b6]">{pathway.banner.bannerCaption}</p>
               ) : null}

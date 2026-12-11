@@ -333,15 +333,23 @@ async function fillLesson(pathwayId: string, lessonIndex: number) {
     Object.assign(pathway, afterQuiz);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Generation failed";
-    if (!card.card) {
-      card.status = "failed";
-      card.error = message;
+    /* Mark failure on the CURRENT record, not the copy this function read at
+       entry: by the time the quiz call dies, the card may already have been
+       generated, verified, and saved. Saving the entry copy here would erase
+       that card from the row and mark work failed that actually succeeded. */
+    const current = (await getPathway(pathwayId)) ?? pathway;
+    const currentCard = current.nodes.find((node) => node.id === card.id) ?? card;
+    const currentQuiz = current.nodes.find((node) => node.id === quiz.id) ?? quiz;
+    if (!currentCard.card) {
+      currentCard.status = "failed";
+      currentCard.error = message;
     }
-    if (!quiz.quiz) {
-      quiz.status = "failed";
-      quiz.error = message;
+    if (!currentQuiz.quiz) {
+      currentQuiz.status = "failed";
+      currentQuiz.error = message;
     }
-    await savePathway(pathway);
+    await savePathway(current);
+    Object.assign(pathway, current);
   }
 }
 

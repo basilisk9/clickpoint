@@ -63,3 +63,6 @@ npm-install.err
 
 # dev-only plaintext password capture (local experiments)
 .dev-credentials*.jsonl
+
+# Local grant-application notes (not app code)
+grants/

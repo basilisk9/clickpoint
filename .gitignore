@@ -34,11 +34,6 @@ yarn-error.log*
 .env*
 !.env.example
 
-# local guest / pathway store
-/data/guests
-/data/pathways
-/data/*.json
-
 # vercel
 .vercel
 
@@ -46,13 +41,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local run artifacts
-dev-server.log
-_dev.log
-npm-install.log
-npm-install.err
-
-# build / typecheck output
+# local run artifacts (dev server, typecheck, installs, tests)
 *.log
 *.err
 *-out.txt
@@ -60,9 +49,6 @@ npm-install.err
 # Local scratch
 .revbak/
 .tmp-*
-
-# dev-only plaintext password capture (local experiments)
-.dev-credentials*.jsonl
 
 # Local grant-application notes (not app code)
 grants/

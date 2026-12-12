@@ -91,13 +91,3 @@ export function gradeQuestion(
   return { questionId, correct, reveal };
 }
 
-/* Counts a quiz's questions so the client can render the progress bar
-   without receiving the answers. */
-export function quizShape(quiz: QuizPayload) {
-  return quiz.questions.map((question) => ({
-    id: question.id,
-    type: question.type,
-    tag: question.tag ?? "",
-  }));
-}
-

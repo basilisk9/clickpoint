@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
 import {
   FEEDBACK_MAX,
@@ -69,14 +69,9 @@ export function FeedbackButton() {
   const target =
     catalogue.find((item) => item.id === targetId) ?? catalogue[0];
 
-  /* A route change can invalidate the selected target (e.g. card → quiz);
-     fall back to the route's first option so the select never shows a
-     phantom choice. */
-  useEffect(() => {
-    if (!catalogue.some((item) => item.id === targetId)) {
-      setTargetId(catalogue[0]?.id ?? "bug");
-    }
-  }, [catalogue, targetId]);
+  /* No effect syncs targetId after a route change: `target` above already
+     falls back to the route's first option when the selection is not in
+     the catalogue, and both the select and send() read `target`. */
 
   async function send() {
     setError("");

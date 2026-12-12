@@ -24,7 +24,6 @@ process, so an in-memory guard can never dedupe across them.
 | `LOGFARE_MODEL` | OpenRouter slug. Defaults to `qwen/qwen3-32b`. |
 | `LOGFARE_FALLBACK_MODELS` | Comma-separated OpenRouter slugs in failover order. The Fly config uses `deepseek/deepseek-chat,google/gemini-2.5-flash`; leave empty to disable extra models. |
 | `LOGFARE_REASONING_EFFORT` | Caps hidden reasoning on hybrid models (`low` here). Sent only when set, dropped automatically if a model rejects the field. |
-| `LOGFARE_REVIEW_MODEL` | Optional separate reviewer model (OpenRouter slug). Falls back to `LOGFARE_MODEL`. Keep it fast — the review runs inside the 300s route next to the other passes. |
 
 `DATABASE_URL` must be the **pooler** connection string, not the direct one.
 Each serverless invocation opens its own connection, so the direct port (5432)

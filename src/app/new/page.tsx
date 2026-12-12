@@ -43,10 +43,7 @@ export default async function NewPathwayPage() {
         </p>
 
         <div className="mt-8 max-w-3xl">
-          <UploadForm
-            lockedUntil={gate.locked ? gate.retryAt : null}
-            used={gate.used}
-          />
+          <UploadForm lockedUntil={gate.locked ? gate.retryAt : null} />
         </div>
 
         <dl className="mt-10 grid max-w-3xl gap-6 border-t border-[#d5e0db] pt-8 sm:grid-cols-3">

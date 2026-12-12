@@ -1,7 +1,6 @@
 export type NodeKind = "card" | "quiz";
 export type NodeStatus = "locked" | "available" | "complete" | "generating" | "failed";
 export type PathwayStatus = "generating" | "ready" | "failed";
-export type QuestionType = "mcq" | "numeric";
 
 export type Compression = {
   from: number;

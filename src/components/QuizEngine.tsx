@@ -299,7 +299,6 @@ export function QuizEngine({
     return (
       <Results
         pathway={pathway}
-        nodeId={node.id}
         questions={questions}
         correct={correctCount}
         total={total}
@@ -518,7 +517,6 @@ export function QuizEngine({
 
 function Results({
   pathway,
-  nodeId,
   questions,
   correct,
   total,
@@ -526,9 +524,6 @@ function Results({
   signedIn,
 }: {
   pathway: PathwayRecord;
-  /* The checkpoint node, so a report about a wrong answer key names the
-     checkpoint it is about instead of only the pathway. */
-  nodeId: string;
   questions: QuizQuestion[];
   correct: number;
   total: number;

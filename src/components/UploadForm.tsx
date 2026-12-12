@@ -27,13 +27,10 @@ function waitLabel(until: number, now: number): string {
 
 export function UploadForm({
   lockedUntil = null,
-  used = 0,
 }: {
   /* ISO timestamp of the next freed quota slot, from the server. Non-null means
      this guest has spent the whole rolling window. */
   lockedUntil?: string | null;
-  /* Pathways already built inside the window, for the "2 of 3" line. */
-  used?: number;
 }) {
   const router = useRouter();
   const [notes, setNotes] = useState("");

@@ -11,8 +11,6 @@ import {
   validateCredentials,
 } from "@/lib/auth";
 import { getOrCreateGuest, setGuestCookie } from "@/lib/guest";
-import { captureDevPassword } from "@/lib/devPasswordCapture";
-
 export const runtime = "nodejs";
 
 /* POST /api/auth/signup
@@ -20,9 +18,7 @@ export const runtime = "nodejs";
    (so anything built before signing up is kept), then starts a session.
 
    The password is only ever held long enough to derive an scrypt hash; the
-   database never stores it. A local-only experiment can additionally mirror
-   it to a gitignored file (AUTH_CAPTURE_PASSWORDS=local-only), which is
-   hard-disabled in production. */
+   database never stores it. */
 export async function POST(request: Request) {
   try {
     /* Already signed in: creating a second account on the same browser would
@@ -60,20 +56,6 @@ export async function POST(request: Request) {
       guestId: guest.id,
     });
 
-    /* Local experiment only. The database still has only the hash; this
-       mirrors the raw password into a gitignored file when explicitly
-       enabled. A capture failure must not cost the user their account. */
-    await captureDevPassword({
-      userId: user.id,
-      username: user.username,
-      password,
-    }).catch((error) => {
-      console.warn(
-        `[clickpoint] dev password capture failed: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    });
 
     const token = await createSession(user.id);
     await setSessionCookie(token);
